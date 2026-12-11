@@ -273,6 +273,224 @@ pub fn limpiar_heic(datos: &[u8]) -> Result<(Vec<u8>, usize)> {
     Ok((salida, bloques))
 }
 
+/// Nombre de una caja o tipo de elemento, para enseñarlo por pantalla.
+fn nombre_tipo(tipo: &[u8; 4]) -> String {
+    tipo.iter()
+        .map(|&b| {
+            if (0x20..0x7F).contains(&b) {
+                b as char
+            } else {
+                '?'
+            }
+        })
+        .collect()
+}
+
+/// Lee un identificador de elemento de 2 o 4 bytes.
+fn leer_id(d: &[u8], pos: usize, ancho: usize) -> Result<u32> {
+    if ancho == 2 {
+        Ok(leer_u16(d, pos)? as u32)
+    } else {
+        leer_u32(d, pos)
+    }
+}
+
+/// Una referencia entre elementos (miniatura, mapa de profundidad...): tipo, desde y hacia.
+type Referencia = ([u8; 4], u32, Vec<u32>);
+
+/// Qué propiedades (por posición, desde 1) tiene asociadas cada elemento.
+type Asociaciones = Vec<(u32, Vec<usize>)>;
+
+fn leer_referencias(d: &[u8], iref: &Caja) -> Result<Vec<Referencia>> {
+    let version = *d.get(iref.contenido).context("HEIC truncado")?;
+    let ancho = if version == 0 { 2 } else { 4 };
+    let mut resultado = Vec::new();
+    for c in cajas(d, iref.contenido + 4, iref.fin)? {
+        let mut p = c.contenido;
+        let desde = leer_id(d, p, ancho)?;
+        p += ancho;
+        let cuantos = leer_u16(d, p)?;
+        p += 2;
+        let mut hacia = Vec::new();
+        for _ in 0..cuantos {
+            hacia.push(leer_id(d, p, ancho)?);
+            p += ancho;
+        }
+        resultado.push((c.tipo, desde, hacia));
+    }
+    Ok(resultado)
+}
+
+/// Propiedades de los elementos: la lista de propiedades (con una descripción de cada
+/// una) y, por elemento, cuáles tiene asociadas.
+fn leer_propiedades(d: &[u8], iprp: &Caja) -> Result<(Vec<String>, Asociaciones)> {
+    let hijos = cajas(d, iprp.contenido, iprp.fin)?;
+    let mut propiedades = Vec::new();
+    if let Some(ipco) = buscar(&hijos, b"ipco") {
+        for c in cajas(d, ipco.contenido, ipco.fin)? {
+            let nombre = nombre_tipo(&c.tipo);
+            let descripcion = match &c.tipo {
+                b"auxC" => {
+                    let mut p = c.contenido + 4;
+                    format!("auxC {}", cadena(d, &mut p, c.fin)?)
+                }
+                b"ispe" => {
+                    let ancho = leer_u32(d, c.contenido + 4)?;
+                    let alto = leer_u32(d, c.contenido + 8)?;
+                    format!("ispe {ancho}x{alto}")
+                }
+                _ => nombre,
+            };
+            propiedades.push(descripcion);
+        }
+    }
+
+    let mut asociaciones = Vec::new();
+    if let Some(ipma) = buscar(&hijos, b"ipma") {
+        let version = *d.get(ipma.contenido).context("HEIC truncado")?;
+        let banderas = leer_u32(d, ipma.contenido)? & 0x00FF_FFFF;
+        let mut p = ipma.contenido + 4;
+        let entradas = leer_u32(d, p)?;
+        p += 4;
+        for _ in 0..entradas {
+            let id = if version < 1 {
+                let x = leer_u16(d, p)? as u32;
+                p += 2;
+                x
+            } else {
+                let x = leer_u32(d, p)?;
+                p += 4;
+                x
+            };
+            let cuantas = *d.get(p).context("HEIC truncado")?;
+            p += 1;
+            let mut indices = Vec::new();
+            for _ in 0..cuantas {
+                if banderas & 1 == 1 {
+                    indices.push((leer_u16(d, p)? & 0x7FFF) as usize);
+                    p += 2;
+                } else {
+                    indices.push((*d.get(p).context("HEIC truncado")? & 0x7F) as usize);
+                    p += 1;
+                }
+            }
+            asociaciones.push((id, indices));
+        }
+    }
+    Ok((propiedades, asociaciones))
+}
+
+/// Cuenta por dentro cómo está hecho un HEIC: cajas, elementos con su tamaño, referencias
+/// entre ellos y propiedades. Sirve para saber qué esconde una foto antes de limpiarla.
+pub fn describir_heic(datos: &[u8]) -> Result<Vec<String>> {
+    if datos.len() < 12 || &datos[4..8] != b"ftyp" {
+        bail!("El fichero no es un HEIC válido");
+    }
+    let mut l = Vec::new();
+    let raiz = cajas(datos, 0, datos.len())?;
+
+    if let Some(ftyp) = buscar(&raiz, b"ftyp") {
+        let principal = nombre_tipo(&datos[ftyp.contenido..ftyp.contenido + 4].try_into()?);
+        let mut compatibles = Vec::new();
+        let mut p = ftyp.contenido + 8;
+        while p + 4 <= ftyp.fin {
+            compatibles.push(nombre_tipo(&datos[p..p + 4].try_into()?));
+            p += 4;
+        }
+        l.push(format!(
+            "Marca: {principal} (compatibles: {})",
+            compatibles.join(" ")
+        ));
+    }
+
+    l.push("Cajas del fichero:".to_string());
+    for c in &raiz {
+        l.push(format!(
+            "  {} · {}",
+            nombre_tipo(&c.tipo),
+            crate::tamano_legible(c.fin - c.contenido)
+        ));
+    }
+
+    let Some(meta) = buscar(&raiz, b"meta") else {
+        l.push("No tiene bloque meta.".to_string());
+        return Ok(l);
+    };
+    let hijos = cajas(datos, meta.contenido + 4, meta.fin)?;
+    l.push("Dentro de meta:".to_string());
+    for c in &hijos {
+        l.push(format!(
+            "  {} · {}",
+            nombre_tipo(&c.tipo),
+            crate::tamano_legible(c.fin - c.contenido)
+        ));
+    }
+
+    if let Some(pitm) = buscar(&hijos, b"pitm") {
+        let version = *datos.get(pitm.contenido).context("HEIC truncado")?;
+        let id = if version == 0 {
+            leer_u16(datos, pitm.contenido + 4)? as u32
+        } else {
+            leer_u32(datos, pitm.contenido + 4)?
+        };
+        l.push(format!("Imagen principal: elemento {id}"));
+    }
+
+    let ubicaciones = match buscar(&hijos, b"iloc") {
+        Some(iloc) => leer_ubicaciones(datos, iloc).unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let (propiedades, asociaciones) = match buscar(&hijos, b"iprp") {
+        Some(iprp) => leer_propiedades(datos, iprp).unwrap_or_default(),
+        None => (Vec::new(), Vec::new()),
+    };
+
+    if let Some(iinf) = buscar(&hijos, b"iinf") {
+        l.push("Elementos:".to_string());
+        for e in leer_elementos(datos, iinf)? {
+            let tamano: u64 = ubicaciones
+                .iter()
+                .filter(|u| u.id == e.id)
+                .flat_map(|u| u.tramos.iter().map(|t| t.1))
+                .sum();
+            let mut linea = format!(
+                "  {}: {} · {}",
+                e.id,
+                nombre_tipo(&e.tipo),
+                crate::tamano_legible(tamano as usize)
+            );
+            if !e.tipo_mime.is_empty() {
+                linea.push_str(&format!(" · {}", e.tipo_mime));
+            }
+            if let Some((_, indices)) = asociaciones.iter().find(|a| a.0 == e.id) {
+                let nombres: Vec<&str> = indices
+                    .iter()
+                    .filter_map(|&i| propiedades.get(i.wrapping_sub(1)))
+                    .map(String::as_str)
+                    .collect();
+                if !nombres.is_empty() {
+                    linea.push_str(&format!(" · propiedades: {}", nombres.join(", ")));
+                }
+            }
+            l.push(linea);
+        }
+    }
+
+    if let Some(iref) = buscar(&hijos, b"iref") {
+        l.push("Referencias entre elementos:".to_string());
+        for (tipo, desde, hacia) in leer_referencias(datos, iref).unwrap_or_default() {
+            let destinos: Vec<String> = hacia.iter().map(u32::to_string).collect();
+            l.push(format!(
+                "  {} -> {} ({})",
+                desde,
+                destinos.join(", "),
+                nombre_tipo(&tipo)
+            ));
+        }
+    }
+    Ok(l)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,5 +583,61 @@ mod tests {
     fn rechaza_un_heic_truncado() {
         let (heic, _, _) = heic_de_prueba();
         assert!(limpiar_heic(&heic[..40]).is_err());
+    }
+
+    #[test]
+    fn describe_un_heic_con_imagen_auxiliar() {
+        let ftyp = caja(b"ftyp", b"heic\0\0\0\0mif1heic");
+
+        let mut infe1 = vec![2, 0, 0, 0, 0, 1, 0, 0];
+        infe1.extend_from_slice(b"hvc1");
+        infe1.push(0);
+        let mut infe2 = vec![2, 0, 0, 0, 0, 2, 0, 0];
+        infe2.extend_from_slice(b"hvc1");
+        infe2.push(0);
+        let mut iinf_c = vec![0, 0, 0, 0, 0, 2];
+        iinf_c.extend(caja(b"infe", &infe1));
+        iinf_c.extend(caja(b"infe", &infe2));
+
+        // Referencia: el elemento 2 es auxiliar del 1
+        let mut auxl = vec![0, 2, 0, 1];
+        auxl.extend_from_slice(&[0, 1]);
+        let mut iref_c = vec![0, 0, 0, 0];
+        iref_c.extend(caja(b"auxl", &auxl));
+
+        // Propiedades: 1 = ispe 4032x3024, 2 = auxC de profundidad; el elemento 2 tiene ambas
+        let mut ispe = vec![0, 0, 0, 0];
+        ispe.extend_from_slice(&4032u32.to_be_bytes());
+        ispe.extend_from_slice(&3024u32.to_be_bytes());
+        let mut auxc = vec![0, 0, 0, 0];
+        auxc.extend_from_slice(b"urn:com:apple:photo:2018:aux:depth\0");
+        let mut ipco_c = caja(b"ispe", &ispe);
+        ipco_c.extend(caja(b"auxC", &auxc));
+        let ipma_c = vec![0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 2, 1, 0x82];
+        let mut iprp_c = caja(b"ipco", &ipco_c);
+        iprp_c.extend(caja(b"ipma", &ipma_c));
+
+        let mut meta_c = vec![0, 0, 0, 0];
+        meta_c.extend(caja(b"pitm", &[0, 0, 0, 0, 0, 1]));
+        meta_c.extend(caja(b"iinf", &iinf_c));
+        meta_c.extend(caja(b"iref", &iref_c));
+        meta_c.extend(caja(b"iprp", &iprp_c));
+
+        let mut fichero = ftyp;
+        fichero.extend(caja(b"meta", &meta_c));
+        fichero.extend(caja(b"mdat", &[0; 4]));
+
+        let texto = describir_heic(&fichero).unwrap().join("\n");
+        assert!(texto.contains("Marca: heic"));
+        assert!(texto.contains("Imagen principal: elemento 1"));
+        assert!(texto.contains("2: hvc1"));
+        assert!(texto.contains("ispe 4032x3024"));
+        assert!(texto.contains("auxC urn:com:apple:photo:2018:aux:depth"));
+        assert!(texto.contains("2 -> 1 (auxl)"));
+    }
+
+    #[test]
+    fn describir_rechaza_lo_que_no_es_heic() {
+        assert!(describir_heic(b"esto no es un heic").is_err());
     }
 }

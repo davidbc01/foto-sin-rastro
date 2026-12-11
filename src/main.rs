@@ -4,6 +4,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use foto_sin_rastro::formatos::{buscar_ocultos, limpiar as limpiar_foto};
+use foto_sin_rastro::heic::describir_heic;
 use foto_sin_rastro::{Revelacion, analizar_bytes};
 
 fn mostrar(r: &Revelacion) {
@@ -74,13 +75,23 @@ fn limpiar(ruta: &str) -> Result<()> {
     Ok(())
 }
 
+/// Para curiosos: enseña por dentro cómo está hecho un HEIC.
+fn estructura(ruta: &str) -> Result<()> {
+    let datos = fs::read(ruta).with_context(|| format!("No se pudo abrir {ruta}"))?;
+    for linea in describir_heic(&datos)? {
+        println!("{linea}");
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.as_slice() {
         [ruta] => revelar(ruta),
         [orden, ruta] if orden == "limpiar" => limpiar(ruta),
+        [orden, ruta] if orden == "estructura" => estructura(ruta),
         _ => bail!(
-            "Uso:\n  sin-rastro <foto>                muestra lo que cuenta la foto\n  sin-rastro limpiar <foto>        guarda una copia sin metadatos (JPG, PNG, WebP o HEIC)"
+            "Uso:\n  sin-rastro <foto>                muestra lo que cuenta la foto\n  sin-rastro limpiar <foto>        guarda una copia sin metadatos (JPG, PNG, WebP o HEIC)\n  sin-rastro estructura <foto>     enseña por dentro cómo está hecho un HEIC"
         ),
     }
 }
