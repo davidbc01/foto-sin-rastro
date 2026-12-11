@@ -10,6 +10,7 @@ Todos los cambios importantes del proyecto se apuntan aquí. Sigue el formato de
 - **Lo que se esconde dentro del fichero**: el programa avisa de la miniatura EXIF, de las imágenes extra que guardan algunas cámaras y de los datos pegados tras el final de la imagen. Se ve en la línea de comandos y en la web.
 - **Limpieza por lotes en la web**: se pueden soltar varias fotos a la vez y descargar un ZIP con todas las copias limpias. Las que no se puedan limpiar se saltan y se avisa.
 - **Política de seguridad de contenido (CSP)** en la web: el navegador solo permite cargar recursos del propio sitio y bloquea las peticiones a otros servidores.
+- **Comando `sin-rastro estructura <foto>`**: enseña por dentro cómo está hecho un HEIC (elementos, tamaños y referencias entre ellos). Sirve para averiguar qué esconden las fotos del iPhone.
 - `SECURITY.md`, `CHANGELOG.md` y `CONTRIBUTING.md`.
 
 ### Cambiado
