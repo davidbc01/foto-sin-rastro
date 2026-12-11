@@ -1,8 +1,8 @@
 [package]
 name = "foto-sin-rastro"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-description = "Muestra y limpia los datos ocultos (ubicación, móvil, fecha) de tus fotos JPG y HEIC, sin salir de tu dispositivo"
+description = "Muestra y limpia los datos ocultos (ubicación, móvil, fecha) de tus fotos JPG, PNG, WebP y HEIC, sin salir de tu dispositivo"
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/davidbc01/foto-sin-rastro"
