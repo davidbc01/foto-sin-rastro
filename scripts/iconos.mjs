@@ -9,6 +9,7 @@ const nombres = [
   "clock",
   "eraser",
   "image-up",
+  "layers",
   "map-pin",
   "moon",
   "plus",

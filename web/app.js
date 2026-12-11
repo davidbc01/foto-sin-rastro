@@ -146,6 +146,18 @@ function linea(nombreIcono, prefijo, dato, sufijo, vacio, nivel, orden) {
   return li;
 }
 
+// Una cosa escondida dentro del fichero (miniatura, imágenes extra, datos pegados).
+function lineaOculta(texto, orden) {
+  const li = document.createElement("li");
+  li.className =
+    "oculta flex items-start gap-3 border-b border-linea py-4 text-[1.08rem] leading-[1.6] motion-safe:animate-aparece";
+  li.style.animationDelay = `${0.55 + orden * 0.25}s`;
+  const t = document.createElement("span");
+  t.textContent = texto;
+  li.append(icono("layers", "icono mt-1.5 size-5 text-suave"), t);
+  return li;
+}
+
 function resumen(texto, tipo) {
   const r = $("resumen");
   const color =
@@ -213,6 +225,14 @@ async function procesar(archivo) {
   const movil = info ? [info.marca, info.modelo].filter(Boolean).join(" ") : "";
   const fecha = info?.fecha ? partirFecha(info.fecha) : "";
 
+  // Cosas escondidas dentro del fichero (miniatura, imágenes extra, datos pegados)
+  let extra = [];
+  try {
+    extra = Array.from(motor.ocultos(bytes));
+  } catch {
+    extra = [];
+  }
+
   $("lista").replaceChildren(
     linea("smartphone", "La hiciste con ", movil, ".", "No dice con qué móvil se hizo.", "medio", 0),
     linea("clock", "La hiciste el ", fecha, ".", "No lleva fecha ni hora.", "medio", 1),
@@ -224,7 +244,8 @@ async function procesar(archivo) {
       "No lleva ubicación.",
       "alto",
       2
-    )
+    ),
+    ...extra.map((texto, i) => lineaOculta(texto, 3 + i))
   );
 
   if (hayUbic) {
@@ -248,6 +269,8 @@ async function procesar(archivo) {
     };
   } else if (movil || fecha) {
     resumen("No lleva ubicación, pero sí cuenta con qué móvil y cuándo la hiciste.", "");
+  } else if (extra.length) {
+    resumen("No lleva datos a la vista, pero esconde cosas dentro del fichero.", "");
   } else {
     resumen("No hemos encontrado datos ocultos legibles en esta foto.", "");
     $("nota").textContent = "Si el archivo no es un JPG o un HEIC válido, al limpiar te avisaremos.";
@@ -285,6 +308,11 @@ function descargar(archivo, bytes) {
     s.classList.add("tachado");
     setTimeout(() => (s.textContent = "x".repeat(largo)), 700);
   });
+
+  // Lo escondido dentro del fichero se tacha
+  document
+    .querySelectorAll("#lista .oculta")
+    .forEach((li) => li.classList.add("text-suave", "line-through"));
 
   $("intro").textContent = "Esto es lo que ya no podrá contar:";
   $("mapa").classList.add("oculto");
