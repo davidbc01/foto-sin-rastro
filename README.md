@@ -15,7 +15,7 @@ Las fotos que haces con el móvil llevan datos ocultos: el modelo del teléfono,
 1. **Te enseña** lo que cuenta tu foto.
 2. **Te da una copia limpia**, sin esos datos.
 
-Todo ocurre en tu dispositivo y no se sube nada. Puedes usarlo [en la web](https://davidbc01.github.io/foto-sin-rastro/) o como programa de línea de comandos.
+Funciona con fotos JPG, PNG, WebP y HEIC (las del iPhone). Todo ocurre en tu dispositivo y no se sube nada. Puedes usarlo [en la web](https://davidbc01.github.io/foto-sin-rastro/) o como programa de línea de comandos.
 
 ## Pruébalo sin instalar nada
 
@@ -37,6 +37,8 @@ Foto limpia guardada en foto_limpia.jpg
 ```
 
 El enlace del mapa es solo texto. Si lo abres en el navegador, tu navegador sí contacta con OpenStreetMap y le llegan esas coordenadas.
+
+Además de esos datos a la vista, el programa avisa de lo que una foto puede esconder dentro del fichero (una miniatura con la foto original, imágenes extra de la cámara o datos pegados tras el final de la imagen) y lo quita al limpiar.
 
 ## Instalación del programa de línea de comandos
 
@@ -61,7 +63,9 @@ La copia limpia se guarda junto a la original con el sufijo `_limpia` (por ejemp
 
 | Formato | Qué hace |
 |---|---|
-| JPG | Quita EXIF, XMP, IPTC y comentarios. Conserva la orientación (para que las fotos verticales no se vean tumbadas) y el perfil de color. No recomprime la imagen, así que no pierdes calidad. |
+| JPG | Quita EXIF, XMP, IPTC y comentarios. También quita lo que se esconde dentro del fichero: la miniatura, las imágenes extra de la cámara y los datos pegados tras el final de la imagen. Conserva la orientación (para que las fotos verticales no se vean tumbadas) y el perfil de color. No recomprime la imagen, así que no pierdes calidad. |
+| PNG | Quita EXIF, textos incrustados (autor, comentarios, programa...) y la fecha de modificación, además de cualquier dato pegado tras el final de la imagen. Conserva el perfil de color. No recomprime la imagen. |
+| WebP | Quita EXIF y XMP, además de cualquier dato pegado tras el final de la imagen. No recomprime la imagen. |
 | HEIC | Vacía el EXIF y el XMP sin cambiar el tamaño del fichero. |
 
 ## Qué NO hace
@@ -69,8 +73,9 @@ La copia limpia se guarda junto a la original con el sufijo `_limpia` (por ejemp
 Conviene ser claros con las limitaciones:
 
 - **No toca los píxeles.** Lo que se ve en la imagen (una fachada, un cartel, un rostro) puede delatarte igualmente.
-- **Solo JPG y HEIC.** Otros formatos (PNG, WebP, vídeo...) todavía no.
-- **En HEIC solo vacía EXIF y XMP.** Otros lugares donde un móvil podría guardar datos, como miniaturas o mapas de profundidad, no se tocan.
+- **Solo fotos JPG, PNG, WebP y HEIC.** Otros formatos y los vídeos todavía no.
+- **En PNG y WebP no se conserva la orientación.** Una foto vertical guardada con una etiqueta de giro puede verse tumbada después de limpiarla. Las capturas de pantalla no suelen llevarla.
+- **En HEIC solo vacía EXIF y XMP.** Otros lugares donde un móvil podría guardar datos, como miniaturas o mapas de profundidad, no se tocan ni se avisa de ellos.
 - **No cambia el nombre ni las fechas del archivo** en tu sistema.
 - **Está probado con pocas fotos.** Comprueba siempre el resultado: `sin-rastro foto_limpia.jpg` no debería mostrar nada.
 
@@ -91,7 +96,9 @@ cargo test
 | Archivo | Qué hace |
 |---|---|
 | `src/lib.rs` | Lee los metadatos y convierte el GPS a coordenadas |
-| `src/limpieza.rs` | Limpia JPG |
+| `src/limpieza.rs` | Limpia JPG y busca lo que esconde dentro |
+| `src/png.rs` | Limpia PNG |
+| `src/webp.rs` | Limpia WebP |
 | `src/heic.rs` | Limpia HEIC |
 | `src/formatos.rs` | Detecta el formato y elige cómo limpiar |
 | `src/web.rs` | Capa para el navegador (WebAssembly) |
