@@ -80,7 +80,7 @@ fn main() -> Result<()> {
         [ruta] => revelar(ruta),
         [orden, ruta] if orden == "limpiar" => limpiar(ruta),
         _ => bail!(
-            "Uso:\n  sin-rastro <foto>                muestra lo que cuenta la foto\n  sin-rastro limpiar <foto>        guarda una copia sin metadatos (JPG o HEIC)"
+            "Uso:\n  sin-rastro <foto>                muestra lo que cuenta la foto\n  sin-rastro limpiar <foto>        guarda una copia sin metadatos (JPG, PNG, WebP o HEIC)"
         ),
     }
 }

@@ -1,6 +1,8 @@
 pub mod formatos;
 pub mod heic;
 pub mod limpieza;
+pub mod png;
+pub mod webp;
 
 #[cfg(feature = "web")]
 pub mod web;
@@ -9,6 +11,18 @@ use std::io::Cursor;
 
 use anyhow::{Context, Result};
 use exif::{Exif, In, Reader, Tag, Value};
+
+/// Escribe un tamaño en bytes de forma legible: "820 bytes", "340 KB", "1,2 MB".
+pub(crate) fn tamano_legible(bytes: usize) -> String {
+    if bytes < 1024 {
+        format!("{bytes} bytes")
+    } else if bytes < 1024 * 1024 {
+        format!("{} KB", bytes / 1024)
+    } else {
+        let mb = bytes as f64 / (1024.0 * 1024.0);
+        format!("{mb:.1} MB").replace('.', ",")
+    }
+}
 
 #[derive(Debug)]
 pub struct Revelacion {
@@ -88,23 +102,27 @@ mod tests {
 
     #[test]
     fn norte_y_este_son_positivos() {
-        // 40° 25' 1" N (latitud aproximada de la Puerta del Sol, Madrid)
         let lat = dms_a_decimal(40.0, 25.0, 1.0, "N");
         assert!((lat - 40.416944).abs() < 1e-5);
     }
 
     #[test]
     fn oeste_es_negativo() {
-        // 3° 42' 12" W (longitud aproximada de la Puerta del Sol)
         let lon = dms_a_decimal(3.0, 42.0, 12.0, "W");
         assert!((lon + 3.703333).abs() < 1e-5);
     }
 
     #[test]
     fn sur_es_negativo() {
-        // 33° 51' 54" S = -33.865
         let lat = dms_a_decimal(33.0, 51.0, 54.0, "S");
         assert!((lat + 33.865).abs() < 1e-9);
+    }
+
+    #[test]
+    fn los_tamanos_se_escriben_en_espanol() {
+        assert_eq!(tamano_legible(820), "820 bytes");
+        assert_eq!(tamano_legible(340 * 1024), "340 KB");
+        assert_eq!(tamano_legible(1_258_291), "1,2 MB");
     }
 
     #[test]

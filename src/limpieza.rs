@@ -3,6 +3,8 @@ use std::io::Cursor;
 use anyhow::{Result, bail};
 use exif::{In, Reader, Tag};
 
+use crate::tamano_legible;
+
 const SOI: [u8; 2] = [0xFF, 0xD8];
 
 /// Lee la orientación de la foto (1 = normal, 6 = girada 90°, etc.).
@@ -78,18 +80,6 @@ fn fin_de_imagen(datos: &[u8], desde: usize) -> Option<usize> {
         }
     }
     None
-}
-
-/// Escribe un tamaño en bytes de forma legible: "820 bytes", "340 KB", "1,2 MB".
-fn tamano_legible(bytes: usize) -> String {
-    if bytes < 1024 {
-        format!("{bytes} bytes")
-    } else if bytes < 1024 * 1024 {
-        format!("{} KB", bytes / 1024)
-    } else {
-        let mb = bytes as f64 / (1024.0 * 1024.0);
-        format!("{mb:.1} MB").replace('.', ",")
-    }
 }
 
 /// Indica si el EXIF de la foto guarda dentro una miniatura de la imagen.
@@ -322,13 +312,6 @@ mod tests {
         let hallazgos = buscar_ocultos_jpeg(&jpg);
         assert_eq!(hallazgos.len(), 1);
         assert!(hallazgos[0].contains("5 bytes"));
-    }
-
-    #[test]
-    fn los_tamanos_se_escriben_en_espanol() {
-        assert_eq!(tamano_legible(820), "820 bytes");
-        assert_eq!(tamano_legible(340 * 1024), "340 KB");
-        assert_eq!(tamano_legible(1_258_291), "1,2 MB");
     }
 
     #[test]
