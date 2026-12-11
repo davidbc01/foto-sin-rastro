@@ -103,8 +103,14 @@ function nombreBase(nombre) {
   return i > 0 ? nombre.slice(0, i) : nombre;
 }
 
-function esJpg(bytes) {
-  return bytes[0] === 0xff && bytes[1] === 0xd8;
+// Formatos que el navegador sabe enseñar como vista previa (JPG, PNG y WebP)
+function sePuedeVer(bytes) {
+  const jpg = bytes[0] === 0xff && bytes[1] === 0xd8;
+  const png = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  const webp =
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+  return jpg || png || webp;
 }
 
 // "16/11/2026 19:36:30" -> "16/11/2026 a las 19:36:30"
@@ -172,7 +178,7 @@ function ponerVista(archivo, bytes) {
   if (urlVista) URL.revokeObjectURL(urlVista);
   urlVista = null;
 
-  if (esJpg(bytes)) {
+  if (sePuedeVer(bytes)) {
     urlVista = URL.createObjectURL(archivo);
     const img = document.createElement("img");
     img.alt = "Vista previa de tu foto (solo en tu navegador)";
@@ -273,7 +279,7 @@ async function procesar(archivo) {
     resumen("No lleva datos a la vista, pero esconde cosas dentro del fichero.", "");
   } else {
     resumen("No hemos encontrado datos ocultos legibles en esta foto.", "");
-    $("nota").textContent = "Si el archivo no es un JPG o un HEIC válido, al limpiar te avisaremos.";
+    $("nota").textContent = "Si el archivo no es un JPG, PNG, WebP o HEIC válido, al limpiar te avisaremos.";
   }
 
   $("descargar").onclick = () => descargar(archivo, bytes);

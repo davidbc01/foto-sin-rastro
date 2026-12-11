@@ -100,9 +100,9 @@
         <div id="zona" class="zona revela cursor-pointer rounded-2xl border-2 border-dashed border-tinta bg-tarjeta px-6 py-16 text-center" tabindex="0" role="button" aria-label="Elegir una foto">
           <svg class="icono mx-auto mb-3 size-9" aria-hidden="true"><use href="iconos.svg#image-up"/></svg>
           <strong class="mb-1.5 block font-serif text-[1.7rem] font-bold">Suelta aquí una foto</strong>
-          <span id="zona-texto" class="text-[.98rem] text-suave">o <u class="decoration-amarillo decoration-[3px] underline-offset-[3px]">elige un archivo</u> · JPG o HEIC (las del iPhone)</span>
+          <span id="zona-texto" class="text-[.98rem] text-suave">o <u class="decoration-amarillo decoration-[3px] underline-offset-[3px]">elige un archivo</u> · JPG, PNG, WebP o HEIC (las del iPhone)</span>
         </div>
-        <input id="archivo" type="file" accept=".jpg,.jpeg,.heic,.heif,image/jpeg,image/heic" class="oculto">
+        <input id="archivo" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic" class="oculto">
 
         <div id="resultado" class="oculto grid items-start gap-11 pt-2.5 md:grid-cols-[290px_1fr] md:gap-16">
           <figure id="foto" class="polaroid mt-3">
@@ -177,7 +177,7 @@
               ¿Qué no hace?
               <svg class="icono size-6 transition-transform duration-200 group-open:rotate-45" aria-hidden="true"><use href="iconos.svg#plus"/></svg>
             </summary>
-            <p class="mb-5 text-cuerpo">No toca lo que se ve en la foto: si sale tu fachada o la matrícula de un coche, eso sigue ahí. Todavía no funciona con PNG, WebP ni capturas de pantalla. En las HEIC se vacían los datos EXIF y XMP, pero el archivo puede guardar otros datos técnicos que aún no tocamos. Esto es la versión <span class="ver"></span>: está en pruebas y se irá mejorando.</p>
+            <p class="mb-5 text-cuerpo">No toca lo que se ve en la foto: si sale tu fachada o la matrícula de un coche, eso sigue ahí. Una captura de pantalla casi no lleva metadatos, así que ahí hay poco que quitar. En las HEIC se vacían los datos EXIF y XMP, pero el archivo puede guardar otros datos técnicos que aún no tocamos. Esto es la versión <span class="ver"></span>: está en pruebas y se irá mejorando.</p>
           </details>
           <details class="group revela border-y-[1.5px] border-tinta py-1">
             <summary class="flex cursor-pointer list-none items-center justify-between gap-4 py-4.5 font-serif text-xl font-bold [&::-webkit-details-marker]:hidden">
@@ -201,11 +201,9 @@
     <div class="flex flex-wrap items-center gap-x-6 gap-y-1">
       <a href="https://github.com/davidbc01/foto-sin-rastro" class="hover:text-tinta">Código fuente</a>
       <a href="https://github.com/davidbc01/foto-sin-rastro/issues" class="hover:text-tinta">Avisar de un problema</a>
+      <span>Iconos: <a href="https://lucide.dev" class="underline hover:text-tinta">Lucide</a></span>
     </div>
-    <p class="mt-6">
-      Ideado y desarrollado por
-      <a href="https://davidbc01.com/" class="font-semibold text-tinta underline decoration-amarillo decoration-[3px] underline-offset-4 hover:decoration-tinta">davidbc01</a>
-    </p>
+    <p class="mt-6">Ideado y desarrollado por <a href="https://davidbc01.com/" class="font-semibold text-tinta underline decoration-amarillo decoration-[3px] underline-offset-4 hover:decoration-tinta">davidbc01</a></p>
   </footer>
 
   <script type="module" src="./app.js"></script>
