@@ -79,6 +79,12 @@ pub fn revelar(datos: &[u8]) -> Result<Revelado, JsError> {
     })
 }
 
+/// Busca cosas escondidas en la foto (miniaturas, imágenes extra, datos pegados).
+#[wasm_bindgen]
+pub fn ocultos(datos: &[u8]) -> Vec<String> {
+    formatos::buscar_ocultos(datos)
+}
+
 /// Devuelve una copia de la foto sin metadatos.
 #[wasm_bindgen]
 pub fn limpiar(datos: &[u8]) -> Result<Limpio, JsError> {
@@ -87,10 +93,4 @@ pub fn limpiar(datos: &[u8]) -> Result<Limpio, JsError> {
         datos: limpio,
         extension: extension.to_string(),
     })
-}
-
-/// Versión del programa, tal como figura en Cargo.toml.
-#[wasm_bindgen]
-pub fn version() -> String {
-    env!("CARGO_PKG_VERSION").to_string()
 }

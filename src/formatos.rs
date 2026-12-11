@@ -1,7 +1,7 @@
 use anyhow::{Result, bail};
 
 use crate::heic::limpiar_heic;
-use crate::limpieza::limpiar_jpeg;
+use crate::limpieza::{buscar_ocultos_jpeg, limpiar_jpeg};
 
 /// Detecta el formato de la foto y devuelve una copia limpia con la extensión que le toca.
 pub fn limpiar(datos: &[u8]) -> Result<(Vec<u8>, &'static str)> {
@@ -16,6 +16,16 @@ pub fn limpiar(datos: &[u8]) -> Result<(Vec<u8>, &'static str)> {
         Ok((limpio, extension))
     } else {
         bail!("Formato no soportado: de momento solo JPG y HEIC")
+    }
+}
+
+/// Cosas escondidas en la foto más allá de los metadatos de siempre.
+/// De momento solo se buscan en JPG; en HEIC devuelve una lista vacía.
+pub fn buscar_ocultos(datos: &[u8]) -> Vec<String> {
+    if datos.starts_with(&[0xFF, 0xD8]) {
+        buscar_ocultos_jpeg(datos)
+    } else {
+        Vec::new()
     }
 }
 

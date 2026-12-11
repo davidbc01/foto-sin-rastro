@@ -80,6 +80,87 @@ fn fin_de_imagen(datos: &[u8], desde: usize) -> Option<usize> {
     None
 }
 
+/// Escribe un tamaño en bytes de forma legible: "820 bytes", "340 KB", "1,2 MB".
+fn tamano_legible(bytes: usize) -> String {
+    if bytes < 1024 {
+        format!("{bytes} bytes")
+    } else if bytes < 1024 * 1024 {
+        format!("{} KB", bytes / 1024)
+    } else {
+        let mb = bytes as f64 / (1024.0 * 1024.0);
+        format!("{mb:.1} MB").replace('.', ",")
+    }
+}
+
+/// Indica si el EXIF de la foto guarda dentro una miniatura de la imagen.
+fn tiene_miniatura(datos: &[u8]) -> bool {
+    Reader::new()
+        .read_from_container(&mut Cursor::new(datos))
+        .map(|e| {
+            e.get_field(Tag::JPEGInterchangeFormat, In::THUMBNAIL)
+                .is_some()
+        })
+        .unwrap_or(false)
+}
+
+/// Cosas escondidas en un JPG que no son los metadatos de siempre:
+/// una miniatura dentro del EXIF, imágenes extra (profundidad, HDR) o datos
+/// pegados detrás de la foto. Devuelve una frase por cada hallazgo.
+pub fn buscar_ocultos_jpeg(datos: &[u8]) -> Vec<String> {
+    let mut hallazgos = Vec::new();
+    if datos.len() < 4 || datos[..2] != SOI {
+        return hallazgos;
+    }
+
+    if tiene_miniatura(datos) {
+        hallazgos.push("Una miniatura de tu foto, guardada dentro de los metadatos.".to_string());
+    }
+
+    let mut hay_mpf = false;
+    let mut sobrante = 0;
+    let mut i = 2;
+    while i + 4 <= datos.len() && datos[i] == 0xFF {
+        let marcador = datos[i + 1];
+        if marcador == 0xFF {
+            i += 1;
+            continue;
+        }
+        if marcador == 0xDA {
+            if let Some(fin) = fin_de_imagen(datos, i) {
+                sobrante = datos.len() - fin;
+            }
+            break;
+        }
+        let longitud = u16::from_be_bytes([datos[i + 2], datos[i + 3]]) as usize;
+        let fin = i + 2 + longitud;
+        if longitud < 2 || fin > datos.len() {
+            break;
+        }
+        if marcador == 0xE2 && datos[i + 4..fin].starts_with(b"MPF\0") {
+            hay_mpf = true;
+        }
+        i = fin;
+    }
+
+    if hay_mpf {
+        let mut frase = String::from(
+            "Imágenes extra escondidas en el fichero (mapa de profundidad, HDR u otra versión de la foto)",
+        );
+        if sobrante > 0 {
+            frase.push_str(&format!(": {}", tamano_legible(sobrante)));
+        }
+        frase.push('.');
+        hallazgos.push(frase);
+    } else if sobrante > 0 {
+        hallazgos.push(format!(
+            "Datos escondidos detrás de la foto ({}), como otra imagen o un vídeo corto.",
+            tamano_legible(sobrante)
+        ));
+    }
+
+    hallazgos
+}
+
 /// Devuelve una copia del JPG sin metadatos, sin tocar los píxeles.
 /// Conserva únicamente la orientación para que la foto no se vea girada.
 pub fn limpiar_jpeg(datos: &[u8]) -> Result<Vec<u8>> {
@@ -212,6 +293,42 @@ mod tests {
         jpg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0x33, 0xFF, 0xD9]);
 
         assert_eq!(limpiar_jpeg(&jpg).unwrap(), jpg);
+    }
+
+    #[test]
+    fn un_jpg_normal_no_tiene_nada_escondido() {
+        assert!(buscar_ocultos_jpeg(&jpg_de_prueba()).is_empty());
+    }
+
+    #[test]
+    fn detecta_imagenes_extra_con_su_tamano() {
+        let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xE2, 0x00, 0x07];
+        jpg.extend_from_slice(b"MPF\0");
+        jpg.extend_from_slice(&[9]);
+        jpg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22, 0xFF, 0xD9]);
+        jpg.extend(std::iter::repeat_n(0u8, 2048));
+
+        let hallazgos = buscar_ocultos_jpeg(&jpg);
+        assert_eq!(hallazgos.len(), 1);
+        assert!(hallazgos[0].contains("Imágenes extra"));
+        assert!(hallazgos[0].contains("2 KB"));
+    }
+
+    #[test]
+    fn detecta_datos_pegados_detras_de_la_foto() {
+        let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22, 0xFF, 0xD9];
+        jpg.extend_from_slice(b"video");
+
+        let hallazgos = buscar_ocultos_jpeg(&jpg);
+        assert_eq!(hallazgos.len(), 1);
+        assert!(hallazgos[0].contains("5 bytes"));
+    }
+
+    #[test]
+    fn los_tamanos_se_escriben_en_espanol() {
+        assert_eq!(tamano_legible(820), "820 bytes");
+        assert_eq!(tamano_legible(340 * 1024), "340 KB");
+        assert_eq!(tamano_legible(1_258_291), "1,2 MB");
     }
 
     #[test]

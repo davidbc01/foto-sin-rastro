@@ -3,7 +3,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use foto_sin_rastro::formatos::limpiar as limpiar_foto;
+use foto_sin_rastro::formatos::{buscar_ocultos, limpiar as limpiar_foto};
 use foto_sin_rastro::{Revelacion, analizar_bytes};
 
 fn mostrar(r: &Revelacion) {
@@ -27,14 +27,32 @@ fn mostrar(r: &Revelacion) {
     }
 }
 
+fn mostrar_ocultos(ocultos: &[String]) {
+    if !ocultos.is_empty() {
+        println!();
+        println!("Además, escondido dentro del fichero:");
+        for o in ocultos {
+            println!("- {o}");
+        }
+    }
+}
+
 fn revelar(ruta: &str) -> Result<()> {
     let datos = fs::read(ruta).with_context(|| format!("No se pudo abrir {ruta}"))?;
-    mostrar(&analizar_bytes(&datos)?);
+    let ocultos = buscar_ocultos(&datos);
+    match analizar_bytes(&datos) {
+        Ok(r) => mostrar(&r),
+        // Sin EXIF pero con cosas escondidas: se cuentan igualmente
+        Err(_) if !ocultos.is_empty() => println!("La foto no tiene metadatos EXIF legibles."),
+        Err(e) => return Err(e),
+    }
+    mostrar_ocultos(&ocultos);
     Ok(())
 }
 
 fn limpiar(ruta: &str) -> Result<()> {
     let datos = fs::read(ruta).with_context(|| format!("No se pudo abrir {ruta}"))?;
+    let ocultos = buscar_ocultos(&datos);
     let (limpio, extension) = limpiar_foto(&datos)?;
 
     let origen = Path::new(ruta);
@@ -47,6 +65,12 @@ fn limpiar(ruta: &str) -> Result<()> {
     fs::write(&destino, limpio)
         .with_context(|| format!("No se pudo guardar {}", destino.display()))?;
     println!("Foto limpia guardada en {}", destino.display());
+    if !ocultos.is_empty() {
+        println!("También se ha quitado lo que llevaba escondido dentro:");
+        for o in &ocultos {
+            println!("- {o}");
+        }
+    }
     Ok(())
 }
 
