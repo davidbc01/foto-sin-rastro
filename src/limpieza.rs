@@ -35,10 +35,49 @@ fn debe_eliminarse(marcador: u8, contenido: &[u8]) -> bool {
                 || contenido.starts_with(b"http://ns.adobe.com/xap/1.0/\0")
                 || contenido.starts_with(b"http://ns.adobe.com/xmp/extension/\0")
         }
+        // Índice de imágenes múltiples (MPF): apunta a las imágenes escondidas
+        // tras la principal (miniaturas, mapas de profundidad, mapas HDR...).
+        // El perfil de color (ICC) también va en APP2, pero ese se conserva.
+        0xE2 => contenido.starts_with(b"MPF\0"),
+        // Extensiones de EXIF y metadatos de algunas cámaras
+        0xE3 => contenido.starts_with(b"Exif\0\0") || contenido.starts_with(b"Meta\0\0"),
+        0xEC => true, // "Ducky" y "Picture Info": texto de la cámara
         0xED => true, // IPTC / Photoshop
         0xFE => true, // comentarios
         _ => false,
     }
+}
+
+/// Busca dónde termina la imagen principal del JPG.
+/// `desde` es la posición del marcador SOS (el inicio de los datos de imagen).
+/// Devuelve la posición justo después del marcador de fin (EOI), o `None` si
+/// no lo encuentra. Todo lo que haya después ya no es la foto: algunos móviles
+/// pegan ahí imágenes extra (profundidad, HDR) e incluso vídeos.
+fn fin_de_imagen(datos: &[u8], desde: usize) -> Option<usize> {
+    let mut i = desde;
+    while i + 1 < datos.len() {
+        if datos[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        match datos[i + 1] {
+            0x00 | 0x01 | 0xD0..=0xD7 => i += 2, // byte de relleno, TEM, reinicios
+            0xFF => i += 1,                      // relleno antes de un marcador
+            0xD9 => return Some(i + 2),
+            _ => {
+                // Cualquier otro marcador (SOS, DHT...) trae su longitud
+                if i + 4 > datos.len() {
+                    return None;
+                }
+                let longitud = u16::from_be_bytes([datos[i + 2], datos[i + 3]]) as usize;
+                if longitud < 2 {
+                    return None;
+                }
+                i += 2 + longitud;
+            }
+        }
+    }
+    None
 }
 
 /// Devuelve una copia del JPG sin metadatos, sin tocar los píxeles.
@@ -71,9 +110,12 @@ pub fn limpiar_jpeg(datos: &[u8]) -> Result<Vec<u8>> {
             continue;
         }
 
-        // Empiezan los datos de la imagen: se copia todo lo que queda tal cual
+        // Empiezan los datos de la imagen: se copian hasta el final de la imagen
+        // principal. Lo que venga detrás (imágenes extra, vídeos) se descarta.
+        // Si no se encuentra el final, se copia todo para no estropear la foto.
         if marcador == 0xDA {
-            salida.extend_from_slice(&datos[i..]);
+            let fin = fin_de_imagen(datos, i).unwrap_or(datos.len());
+            salida.extend_from_slice(&datos[i..fin]);
             return Ok(salida);
         }
 
@@ -97,15 +139,11 @@ mod tests {
 
     fn jpg_de_prueba() -> Vec<u8> {
         let mut v = vec![0xFF, 0xD8];
-        // APP1 Exif falso (debe eliminarse)
         v.extend_from_slice(&[0xFF, 0xE1, 0x00, 0x0C]);
         v.extend_from_slice(b"Exif\0\0");
         v.extend_from_slice(&[1, 2, 3, 4]);
-        // Bloque de tablas (debe conservarse)
         v.extend_from_slice(&[0xFF, 0xDB, 0x00, 0x04, 0xAA, 0xBB]);
-        // Comentario (debe eliminarse)
         v.extend_from_slice(&[0xFF, 0xFE, 0x00, 0x05, b'h', b'o', b'l']);
-        // Inicio de imagen + datos + fin
         v.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22, 0xFF, 0xD9]);
         v
     }
@@ -120,6 +158,60 @@ mod tests {
                 0xFF, 0xD9
             ]
         );
+    }
+
+    #[test]
+    fn quita_el_indice_mpf_pero_conserva_el_perfil_de_color() {
+        let mut jpg = vec![0xFF, 0xD8];
+        jpg.extend_from_slice(&[0xFF, 0xE2, 0x00, 0x07]);
+        jpg.extend_from_slice(b"MPF\0");
+        jpg.extend_from_slice(&[9]);
+        let icc = [
+            0xFF, 0xE2, 0x00, 0x0F, b'I', b'C', b'C', b'_', b'P', b'R', b'O', b'F', b'I', b'L',
+            b'E', 0, 1,
+        ];
+        jpg.extend_from_slice(&icc);
+        jpg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22, 0xFF, 0xD9]);
+
+        let limpio = limpiar_jpeg(&jpg).unwrap();
+        assert!(!limpio.windows(4).any(|w| w == b"MPF\0"));
+        assert!(limpio.windows(11).any(|w| w == b"ICC_PROFILE"));
+    }
+
+    #[test]
+    fn descarta_lo_que_hay_detras_de_la_imagen_principal() {
+        let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22, 0xFF, 0xD9];
+        // Una segunda imagen pegada detrás, como hacen algunos móviles
+        jpg.extend_from_slice(&[0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x08]);
+        jpg.extend_from_slice(b"secreto");
+
+        let limpio = limpiar_jpeg(&jpg).unwrap();
+        assert_eq!(
+            limpio,
+            vec![0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22, 0xFF, 0xD9]
+        );
+    }
+
+    #[test]
+    fn un_ff_00_dentro_de_los_datos_no_cuenta_como_final() {
+        // 0xFF 0x00 es un byte de datos, y los reinicios (RST) tampoco acaban la imagen
+        let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02];
+        jpg.extend_from_slice(&[0x11, 0xFF, 0x00, 0x22, 0xFF, 0xD0, 0x33, 0xFF, 0xD9]);
+        jpg.extend_from_slice(b"basura");
+
+        let limpio = limpiar_jpeg(&jpg).unwrap();
+        assert_eq!(limpio.len(), jpg.len() - 6);
+        assert!(limpio.ends_with(&[0x33, 0xFF, 0xD9]));
+    }
+
+    #[test]
+    fn un_jpg_progresivo_con_varios_barridos_se_copia_entero() {
+        let mut jpg = vec![0xFF, 0xD8];
+        jpg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22]);
+        jpg.extend_from_slice(&[0xFF, 0xC4, 0x00, 0x04, 0xFF, 0xD9]); // DHT con bytes raros
+        jpg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0x33, 0xFF, 0xD9]);
+
+        assert_eq!(limpiar_jpeg(&jpg).unwrap(), jpg);
     }
 
     #[test]
