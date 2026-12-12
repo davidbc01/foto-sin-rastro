@@ -158,15 +158,12 @@ pub fn limpiar_jpeg(datos: &[u8]) -> Result<Vec<u8>> {
         bail!("El fichero no es un JPG válido");
     }
 
-    let orientacion = leer_orientacion(datos);
+    // El EXIF mínimo (solo la orientación) no va pegado al inicio: el JFIF exige que
+    // su bloque APP0 vaya justo después de SOI, así que se coloca tras los APP0 iniciales.
+    let mut exif = leer_orientacion(datos).filter(|&o| o != 1).map(exif_minimo);
 
     let mut salida = Vec::with_capacity(datos.len());
     salida.extend_from_slice(&SOI);
-    if let Some(o) = orientacion
-        && o != 1
-    {
-        salida.extend_from_slice(&exif_minimo(o));
-    }
 
     let mut i = 2;
     loop {
@@ -179,6 +176,13 @@ pub fn limpiar_jpeg(datos: &[u8]) -> Result<Vec<u8>> {
         if marcador == 0xFF {
             i += 1;
             continue;
+        }
+
+        // Primer bloque que no es APP0: aquí va el EXIF de la orientación
+        if marcador != 0xE0
+            && let Some(bloque) = exif.take()
+        {
+            salida.extend_from_slice(&bloque);
         }
 
         // Empiezan los datos de la imagen: se copian hasta el final de la imagen
@@ -330,5 +334,38 @@ mod tests {
 
         let limpio = limpiar_jpeg(&jpg).unwrap();
         assert_eq!(leer_orientacion(&limpio), Some(6));
+    }
+
+    #[test]
+    fn conserva_el_bloque_adobe_con_la_transformacion_de_color() {
+        // APP14 "Adobe": dice si los datos son YCbCr, RGB o CMYK. Hay que dejarlo.
+        let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xEE, 0x00, 0x0E];
+        jpg.extend_from_slice(b"Adobe");
+        jpg.extend_from_slice(&[0, 100, 0, 0, 0, 0, 2]); // versión, banderas y transformación
+        jpg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22, 0xFF, 0xD9]);
+
+        assert_eq!(limpiar_jpeg(&jpg).unwrap(), jpg);
+    }
+
+    #[test]
+    fn el_exif_de_la_orientacion_va_despues_del_app0_de_jfif() {
+        let mut app0 = vec![0xFF, 0xE0, 0x00, 0x10];
+        app0.extend_from_slice(b"JFIF\0");
+        app0.extend_from_slice(&[1, 1, 0, 0, 1, 0, 1, 0, 0]);
+        assert_eq!(app0.len(), 18);
+
+        let mut jpg = vec![0xFF, 0xD8];
+        jpg.extend_from_slice(&app0);
+        jpg.extend_from_slice(&exif_minimo(6));
+        jpg.extend_from_slice(&[0xFF, 0xDB, 0x00, 0x04, 0xAA, 0xBB]);
+        jpg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22, 0xFF, 0xD9]);
+
+        let limpio = limpiar_jpeg(&jpg).unwrap();
+        // SOI, luego el APP0 intacto y justo detrás el EXIF con la orientación
+        assert_eq!(&limpio[..2], &[0xFF, 0xD8]);
+        assert_eq!(&limpio[2..20], &app0[..]);
+        assert_eq!(&limpio[20..22], &[0xFF, 0xE1]);
+        assert_eq!(leer_orientacion(&limpio), Some(6));
+        assert_eq!(limpio, jpg);
     }
 }
